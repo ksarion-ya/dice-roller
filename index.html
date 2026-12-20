@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Онлайн-бросок кубиков d4, d6, d8, d10, d12, d20, d100 и формулы вроде 2d6+3. Для настольных игр, бесплатно, в браузере.">
+<link rel="canonical" href="https://ksarion-ya.github.io/dice-roller/">
+<title>Бросок кубиков онлайн: d20, d6, 2d6+3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11151f;color:#eef3ff;font:16px 'Segoe UI',system-ui,sans-serif;line-height:1.5}
+main{max-width:760px;margin:0 auto;padding:32px 5%}h1{font-size:28px;margin:0 0 8px}h2{font-size:18px;color:#a6b3cc;font-weight:600;margin:26px 0 8px}
+p.lead{color:#a6b3cc;margin:0 0 20px}a{color:#7fa6ff}
+input{width:100%;background:#1b2233;color:#eef3ff;border:1px solid #2c3750;border-radius:10px;padding:12px;font-size:18px;font-family:inherit}
+button{background:#3d6cff;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:600;font-size:15px;cursor:pointer;font-family:inherit}button:hover{background:#2f59e6}
+button.ghost{background:#1b2233;color:#a6b3cc;border:1px solid #2c3750}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.err{color:#ff7b7b;min-height:22px}
+.big{font-size:56px;font-weight:700;text-align:center;margin:18px 0 4px}
+.break{text-align:center;color:#a6b3cc}
+ul.hist{list-style:none;padding:0;margin:0}ul.hist li{padding:8px 0;border-bottom:1px solid #222b40;color:#a6b3cc;font-size:15px}
+details{background:#1b2233;border-radius:10px;padding:12px 16px;margin-top:24px;color:#a6b3cc}summary{cursor:pointer;color:#eef3ff}
+footer{margin-top:32px;color:#6d7a95;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Бросок кубиков онлайн</h1>
+<p class="lead">Введите формулу или нажмите кубик. Можно бросать несколько групп сразу: <b>2d6+3</b>, <b>1d20-1</b>, <b>4d6+1d4</b>.</p>
+
+<input id="f" value="2d6+3" aria-label="Формула броска" autocomplete="off">
+<div class="err" id="err"></div>
+<div class="row" id="quick"></div>
+<div class="row"><button id="go">Бросить</button></div>
+
+<div id="out"></div>
+
+<h2>История бросков</h2>
+<ul class="hist" id="hist"></ul>
+
+<details>
+<summary>Как формула считается</summary>
+<ul>
+<li><b>NdM</b> — N кубиков с M гранями. Например, 3d6 — три шестигранника. Если N не указано, берётся один кубик: d20 = 1d20.</li>
+<li><b>+K</b> и <b>−K</b> — прибавить или вычесть число.</li>
+<li>Результаты случайны и не зависят от прошлых бросков. Каждая грань выпадает с одинаковой вероятностью.</li>
+<li>Пределы: до 100 кубиков в группе, от 2 до 1000 граней.</li>
+</ul>
+</details>
+
+<footer>Броски выполняются в браузере. История хранится только на этой странице и пропадает при перезагрузке. <a href="policy.html" style="color:inherit">Политика конфиденциальности</a></footer>
+</main>
+
+<script>
+// core
+function rnd(n){const max=Math.floor(4294967296/n)*n;const a=new Uint32Array(1);let x;do{crypto.getRandomValues(a);x=a[0]}while(x>=max);return x%n+1}
+function parseDice(s){
+  const str=s.replace(/\s+/g,'');
+  if(!str)return {error:'Введите формулу, например 2d6+3'};
+  if(!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(str))return {error:'Формула не распознана. Примеры: d20, 2d6+3, 1d8-1'};
+  const terms=[];const re=/([+-]?)(\d*d\d+|\d+)/gi;let m;
+  while((m=re.exec(str))){
+    const sign=m[1]==='-'?-1:1,body=m[2];
+    if(/d/i.test(body)){
+      const [c,sd]=body.toLowerCase().split('d');const count=c===''?1:+c,sides=+sd;
+      if(count<1||count>100)return {error:'Кубиков в одной группе от 1 до 100.'};
+      if(sides<2||sides>1000)return {error:'Граней у кубика от 2 до 1000.'};
+      const rolls=Array.from({length:count},()=>rnd(sides));
+      terms.push({sign,count,sides,rolls,sum:rolls.reduce((a,b)=>a+b,0)});
+    }else terms.push({sign,constant:+body});
+  }
+  const total=terms.reduce((a,t)=>a+t.sign*(t.constant!==undefined?t.constant:t.sum),0);
+  return {terms,total};
+}
+function describe(res){
+  return res.terms.map((t,i)=>{
+    const sign=t.sign<0?'−':(i?'+':'');
+    return t.constant!==undefined?`${sign} ${t.constant}`:`${sign} ${t.count}d${t.sides} [${t.rolls.join(', ')}] = ${t.sum}`;
+  }).join(' ').trim();
+}
+// ui
+const $=id=>document.getElementById(id);
+const QUICK=['d4','d6','d8','d10','d12','d20','d100'];
+const history=[];
+function run(formula){
+  const res=parseDice(formula);
+  if(res.error){$('err').textContent=res.error;$('out').innerHTML='';return}
+  $('err').textContent='';
+  $('out').innerHTML=`<div class="big">${res.total}</div><div class="break">${describe(res)}</div>`;
+  history.unshift(`${formula}: ${res.total} (${describe(res)})`);
+  history.length=Math.min(history.length,10);
+  $('hist').innerHTML=history.map(h=>`<li>${h.replace(/[<&>]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;'}[c]))}</li>`).join('');
+}
+$('go').onclick=()=>run($('f').value);
+$('f').addEventListener('keydown',e=>{if(e.key==='Enter')run($('f').value)});
+$('quick').innerHTML=QUICK.map(q=>`<button class="ghost" data-q="${q}">${q}</button>`).join('');
+$('quick').onclick=e=>{const q=e.target.dataset.q;if(!q)return;$('f').value=q;run(q)};
+run($('f').value);
+</script>
+</body>
+</html>
+
